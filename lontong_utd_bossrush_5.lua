@@ -15,7 +15,7 @@ local CONFIG = {
     AutoSkill  = true,   -- use tower skills (see SKILL_TOWERS) whenever they are ready
     HideMob    = true,
     ShakeOff   = true,
-    Log        = true,   -- print progress to the F9 console
+    Log        = false,   -- print progress to the F9 console
 }
 
 local MAP = "BossRush"
