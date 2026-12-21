@@ -50,11 +50,14 @@ local BUILD = {
     { spot = 9, upgrades = 2 },
 }
 
--- Towers whose skill is used (like pressing the Skill button) as soon as it is ready.
--- Your log used the skill of the Golden Titan Speakerman once, near the end of the match.
+-- Towers whose skill is used (like pressing the Skill button).
 local SKILL_TOWERS = {
     ["Golden Titan Speakerman"] = true,
 }
+-- ...but only when the final boss shows up: a mob with this name appears,
+-- or the wave reaches SKILL_WAVE (Boss Rush final wave = 19).
+local SKILL_BOSS = "Titan Astro Duchess"
+local SKILL_WAVE = 19
 
 -------------------------------------------------- START UP
 
@@ -316,7 +319,7 @@ end
 
 -- the stats box shows this line
 local function status(text) env.LONTONG_STATUS = text note(text) end
-status("Boss Rush 5 v1.0.0 started")
+status("Boss Rush 5 v1.0.1 started")
 
 if CONFIG.AutoBuild and SpawnTower and UpgradeTower and SellTower then
     local lastProgress = os.clock()
@@ -399,6 +402,17 @@ if CONFIG.AutoSkill then
     local nextTry = {}  -- tower -> earliest time to press again
     loop("Auto Skill", 2, function()
         if not UseSkill or endScreenShown() then return end
+        -- wait for the boss (or the final wave)
+        local bossHere = false
+        local mobs = workspace:FindFirstChild("Mobs")
+        if mobs then
+            for _, mob in ipairs(mobs:GetChildren()) do
+                if mob.Name:find(SKILL_BOSS, 1, true) then bossHere = true break end
+            end
+        end
+        local waveValue = dig(workspace, "Info", "Wave")
+        local wave = waveValue and tonumber(waveValue.Value) or 0
+        if not bossHere and wave < SKILL_WAVE then return end
         for index, spot in ipairs(SPOTS) do
             if SKILL_TOWERS[spot.name] then
                 local tower = findTower(spot)
@@ -774,6 +788,40 @@ do
         return nil
     end
 
+
+    -- Clock Parts is not readable inside a match, so write one report to find where (if anywhere) it lives
+    local huntDone = false
+    local function huntClockParts()
+        if huntDone then return end
+        huntDone = true
+        local lines = { "Lontong Clock Parts hunt (match place " .. tostring(game.PlaceId) .. ")" }
+        local fns = ReplicatedStorage:FindFirstChild("Functions")
+        lines[#lines + 1] = "GetCurrency remote here: " .. tostring(fns and fns:FindFirstChild("GetCurrency") ~= nil)
+        local function scan(root, label)
+            for _, item in ipairs(root:GetDescendants()) do
+                local n = item.Name:lower()
+                if n:find("clock") or n:find("part") then
+                    local v = ""
+                    if item:IsA("ValueBase") then v = " = " .. tostring(item.Value) end
+                    lines[#lines + 1] = label .. ": " .. item:GetFullName() .. v
+                end
+            end
+            for k, v in pairs(root:GetAttributes()) do lines[#lines + 1] = label .. " attr " .. k .. " = " .. tostring(v) end
+        end
+        pcall(scan, player, "player")
+        local data = playerData()
+        if type(data) == "table" then
+            local keys = {}
+            for k in pairs(data) do keys[#keys + 1] = tostring(k) end
+            table.sort(keys)
+            lines[#lines + 1] = "GetData keys: " .. table.concat(keys, ", ")
+        else
+            lines[#lines + 1] = "GetData returned nothing usable"
+        end
+        pcall(writefile, "lontong_clockparts_report.txt", table.concat(lines, "\n"))
+        note("Clock Parts: report saved to lontong_clockparts_report.txt in your executor workspace")
+    end
+
     local lastScan, missingNoted = -1000, {}
     local function refreshCurrency()
         local scan = os.clock() - lastScan >= 20
@@ -797,6 +845,7 @@ do
                     note(cur.label .. " found: " .. source)
                 elseif not missingNoted[cur.key] then
                     missingNoted[cur.key] = true
+                    if cur.key == "ClockParts" then task.spawn(huntClockParts) end
                     note(cur.label .. " not found yet" .. ((cur.key == "ClockParts") and "" or ", counting from the end screen"))
                 end
             end
@@ -981,7 +1030,7 @@ do
             if amount then
                 return string.format(" %s %s (+%s)", name, fmt(amount), fmt(gained))
             elseif cur.key == "ClockParts" and gained == 0 then
-                return " " .. name .. " not found"
+                return " " .. name .. " (lobby only)"
             end
             return string.format(" %s +%s", name, fmt(gained))
         end
