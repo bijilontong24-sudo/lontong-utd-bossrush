@@ -1,7 +1,7 @@
 -- Lontong Hub | Ultimate Toilet Defense - Boss Rush (layout 5) one-click autoplay (kaitun, no GUI)
 -- Run it once. Everything below is switched on and keeps running by itself.
 -- Running it again replaces the old copy, so it never doubles up.
--- The stats box (top left) shows farming time, games, Clock Coins / Gems / Coins gained,
+-- The stats box (top left) shows farming time, games, Gems / Coins gained,
 -- and has the Auto Execute on/off button and Reset session.
 
 -------------------------------------------------- SETTINGS (true = on)
@@ -15,7 +15,7 @@ local CONFIG = {
     AutoSkill  = true,   -- use tower skills (see SKILL_TOWERS) whenever they are ready
     HideMob    = true,
     ShakeOff   = true,
-    Log        = false,   -- print progress to the F9 console
+    Log        = true,   -- print progress to the F9 console
 }
 
 local MAP = "BossRush"
@@ -111,6 +111,17 @@ local function loop(label, delay, body)
     end)
 end
 
+
+
+
+-- Saves the last 40 events to lontong_events.txt so an error 256 comes with a record of what happened just before
+local trailLines = {}
+local function trail(text)
+    table.insert(trailLines, os.date("%H:%M:%S") .. "  " .. text)
+    while #trailLines > 40 do table.remove(trailLines, 1) end
+    if type(writefile) == "function" then pcall(writefile, "lontong_events.txt", table.concat(trailLines, "\n")) end
+end
+trail("Script started, PlaceId " .. tostring(game.PlaceId) .. ", JobId " .. tostring(game.JobId))
 
 -------------------------------------------------- finding the game's parts
 
@@ -319,7 +330,7 @@ end
 
 -- the stats box shows this line
 local function status(text) env.LONTONG_STATUS = text note(text) end
-status("Boss Rush 5 v1.0.1 started")
+status("Boss Rush 5 v1.0.3 started")
 
 if CONFIG.AutoBuild and SpawnTower and UpgradeTower and SellTower then
     local lastProgress = os.clock()
@@ -372,20 +383,25 @@ end
 if CONFIG.AutoReplay then
     local shownFor = 0
     local lastReplay = -1000
+    -- every account waits a different time (5 to 25 s) so several accounts never start their teleport in the same second
+    local replayAfter = 5 + math.random(0, 20)
     loop("Auto Replay", 0.5, function()
         if endScreenShown() then
+            if shownFor == 0 then trail("End screen up, replay in " .. replayAfter .. "s") end
             retired = {}
             done = {}
             skipUntil = {}
             shownFor = shownFor + 0.5
-            -- wait a few seconds so the screen is really up, then press replay ONCE like a player does.
+            -- press replay ONCE like a player does.
             -- Pressing it again and again makes the game start several teleports at the same time.
-            if shownFor >= 4 and os.clock() - lastReplay > 30 then
+            if shownFor >= replayAfter and os.clock() - lastReplay > 30 then
                 lastReplay = os.clock()
                 status("Match ended, replaying")
+                trail("Replay pressed")
                 fire(ReplayRemote)
             end
         else
+            if shownFor > 0 then replayAfter = 5 + math.random(0, 20) end
             shownFor = 0
         end
     end)
@@ -393,7 +409,7 @@ end
 
 if CONFIG.AutoVote then
     loop("Auto Vote", 2, function()
-        if votingOpen() then fire(VoteRemote, MAP) end
+        if votingOpen() then trail("Vote " .. MAP) fire(VoteRemote, MAP) end
     end)
 end
 
@@ -624,7 +640,7 @@ do
     end
 
     queueRestart()
-    pcall(function() player.OnTeleport:Connect(function() if alive() then queueRestart() end end) end)
+    pcall(function() player.OnTeleport:Connect(function(state) if alive() then trail("OnTeleport " .. tostring(state)) queueRestart() end end) end)
 
     -------------------------------------------------- session tracker
 
@@ -647,7 +663,6 @@ do
     -------------------------------------------------- currency tracker
 
     local CURRENCIES = {
-        { key = "ClockParts", label = "Clock Parts", remote = { "Clocksparts" }, names = { clockparts = true, clockpart = true, clocksparts = true, clockspart = true, clockcoins = true, clockcoin = true } },
         { key = "Gems",       label = "Gems",        remote = { "Gems" }, names = { gems = true, gem = true } },
         { key = "Coins",      label = "Coins",       remote = { "Coins", "Cash" }, names = { coins = true, coin = true } },
     }
@@ -789,39 +804,6 @@ do
     end
 
 
-    -- Clock Parts is not readable inside a match, so write one report to find where (if anywhere) it lives
-    local huntDone = false
-    local function huntClockParts()
-        if huntDone then return end
-        huntDone = true
-        local lines = { "Lontong Clock Parts hunt (match place " .. tostring(game.PlaceId) .. ")" }
-        local fns = ReplicatedStorage:FindFirstChild("Functions")
-        lines[#lines + 1] = "GetCurrency remote here: " .. tostring(fns and fns:FindFirstChild("GetCurrency") ~= nil)
-        local function scan(root, label)
-            for _, item in ipairs(root:GetDescendants()) do
-                local n = item.Name:lower()
-                if n:find("clock") or n:find("part") then
-                    local v = ""
-                    if item:IsA("ValueBase") then v = " = " .. tostring(item.Value) end
-                    lines[#lines + 1] = label .. ": " .. item:GetFullName() .. v
-                end
-            end
-            for k, v in pairs(root:GetAttributes()) do lines[#lines + 1] = label .. " attr " .. k .. " = " .. tostring(v) end
-        end
-        pcall(scan, player, "player")
-        local data = playerData()
-        if type(data) == "table" then
-            local keys = {}
-            for k in pairs(data) do keys[#keys + 1] = tostring(k) end
-            table.sort(keys)
-            lines[#lines + 1] = "GetData keys: " .. table.concat(keys, ", ")
-        else
-            lines[#lines + 1] = "GetData returned nothing usable"
-        end
-        pcall(writefile, "lontong_clockparts_report.txt", table.concat(lines, "\n"))
-        note("Clock Parts: report saved to lontong_clockparts_report.txt in your executor workspace")
-    end
-
     local lastScan, missingNoted = -1000, {}
     local function refreshCurrency()
         local scan = os.clock() - lastScan >= 20
@@ -845,8 +827,7 @@ do
                     note(cur.label .. " found: " .. source)
                 elseif not missingNoted[cur.key] then
                     missingNoted[cur.key] = true
-                    if cur.key == "ClockParts" then task.spawn(huntClockParts) end
-                    note(cur.label .. " not found yet" .. ((cur.key == "ClockParts") and "" or ", counting from the end screen"))
+                    note(cur.label .. " not found yet, counting from the end screen")
                 end
             end
             balance[cur.key] = value
@@ -965,7 +946,7 @@ do
         gui.DisplayOrder = 998
         gui.Parent = parent
 
-        local WIDTH, HEIGHT = 290, FARM.Currency and 140 or 90
+        local WIDTH, HEIGHT = 290, FARM.Currency and 126 or 90
         local label = Instance.new("TextLabel")
         label.Size = UDim2.fromOffset(WIDTH, HEIGHT)
         label.Position = UDim2.fromOffset(10, 10)
@@ -1029,8 +1010,6 @@ do
             local amount = balance[cur.key]
             if amount then
                 return string.format(" %s %s (+%s)", name, fmt(amount), fmt(gained))
-            elseif cur.key == "ClockParts" and gained == 0 then
-                return " " .. name .. " (lobby only)"
             end
             return string.format(" %s +%s", name, fmt(gained))
         end
@@ -1100,6 +1079,7 @@ do
         if rejoining or not FARM.AutoRejoin or not alive() then return end
         rejoining = true
         note("Disconnected (" .. tostring(reason) .. "), rejoining in 5 seconds")
+        trail("DISCONNECTED: " .. tostring(reason))
         env.LONTONG_STATUS = "Disconnected, rejoining"
         task.wait(5)
         pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
