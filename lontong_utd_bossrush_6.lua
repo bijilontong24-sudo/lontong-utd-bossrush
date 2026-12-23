@@ -332,7 +332,7 @@ end
 
 -- the stats box shows this line
 local function status(text) env.LONTONG_STATUS = text note(text) end
-status("Boss Rush 6 v1.0.0 started")
+status("Boss Rush 6 v1.0.1 started")
 
 if CONFIG.AutoBuild and SpawnTower and UpgradeTower and SellTower then
     local lastProgress = os.clock()
@@ -1066,6 +1066,55 @@ do
         loop("Anti-AFK", 5, function()
             if os.clock() - lastNudge >= FARM.NudgeEvery then nudge("scheduled") end
         end)
+
+        -- anti-idle input: a mouse move, a click in an empty corner and a jump every minute, so the game's
+        -- own idle check (and Roblox's 20 minute idle kick) never triggers. VirtualUser above only resets Roblox's warning.
+        do
+            local UserInputService = game:GetService("UserInputService")
+            local VIM
+            pcall(function() VIM = game:GetService("VirtualInputManager") end)
+            local lastInput = os.clock()
+
+            local function sendInput()
+                local sent = false
+                if VIM then
+                    sent = pcall(function()
+                        local pos = UserInputService:GetMouseLocation()
+                        VIM:SendMouseMoveEvent(pos.X + 2, pos.Y, game)
+                        VIM:SendMouseMoveEvent(pos.X, pos.Y, game)
+                        -- click in the bottom right corner, where there is no button
+                        local cam = workspace.CurrentCamera
+                        local x, y = 2, 2
+                        if cam then x, y = cam.ViewportSize.X - 2, cam.ViewportSize.Y - 2 end
+                        VIM:SendMouseButtonEvent(x, y, 0, true, game, 1)
+                        task.wait(0.05)
+                        VIM:SendMouseButtonEvent(x, y, 0, false, game, 1)
+                        VIM:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
+                        task.wait(0.1)
+                        VIM:SendKeyEvent(false, Enum.KeyCode.Space, false, game)
+                    end)
+                end
+                if not sent and type(mousemoverel) == "function" then
+                    sent = pcall(function() mousemoverel(3, 0) mousemoverel(-3, 0) end)
+                end
+                pcall(function()
+                    local character = player.Character
+                    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                    if humanoid then humanoid.Jump = true sent = true end
+                end)
+                return sent
+            end
+
+            loop("Anti-idle input", 5, function()
+                if os.clock() - lastInput >= 60 then
+                    lastInput = os.clock()
+                    if sendInput() then
+                        nudges = nudges + 1
+                        note("Anti-idle input sent (#" .. nudges .. ")")
+                    end
+                end
+            end)
+        end
     end
 
     -------------------------------------------------- auto rejoin
